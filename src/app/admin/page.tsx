@@ -10,6 +10,7 @@ type Empleado = {
   activo: boolean;
   tieneDispositivo: boolean;
   pinVisible: boolean;
+  telefonosRecientes: number;
   bloqueado_hasta: string | null;
 };
 
@@ -155,6 +156,9 @@ export default function AdminEmpleados() {
                         {emp.tieneDispositivo ? '📱 Teléfono vinculado' : 'Sin teléfono vinculado'}
                       </Etiqueta>
                       {bloqueado && <Etiqueta color="chile">🔒 Bloqueado por PIN</Etiqueta>}
+                      {emp.telefonosRecientes > 1 && (
+                        <Etiqueta color="mostaza">🔄 {emp.telefonosRecientes} teléfonos/navegadores en 7 días</Etiqueta>
+                      )}
                       {!emp.pinVisible && <Etiqueta color="gris">PIN anterior: cámbialo para poder verlo</Etiqueta>}
                     </div>
                   </div>

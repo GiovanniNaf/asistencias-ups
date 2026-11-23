@@ -119,19 +119,18 @@ export async function POST(req: NextRequest) {
       : error(`PIN incorrecto. Te quedan ${MAX_INTENTOS_PIN - intentos} intentos.`, 401);
   }
 
-  // 5. Dispositivo vinculado
-  if (empleado.device_token && empleado.device_token !== dispositivo) {
-    return error(
-      'Tu cuenta está vinculada a otro teléfono o navegador. Abre el QR siempre con el mismo navegador (en iPhone, Safari). Si no se resuelve, pide al administrador que libere tu dispositivo.',
-      403,
-    );
-  }
+  // 5. Dispositivo vinculado. Si no coincide se vuelve a vincular: algunos iPhone borran los datos
+  // del sitio cada día (navegación privada, lector de QR del Centro de Control) y no se pueden
+  // reconocer. Lo que sí se bloquea es usar un teléfono vinculado a otro empleado (índice único).
   const cambios: Record<string, unknown> = {};
   if (empleado.intentos_fallidos > 0 || empleado.bloqueado_hasta) {
     cambios.intentos_fallidos = 0;
     cambios.bloqueado_hasta = null;
   }
-  if (!empleado.device_token) cambios.device_token = dispositivo;
+  if (empleado.device_token !== dispositivo) {
+    cambios.device_token = dispositivo;
+    if (empleado.device_token) console.info(`Teléfono revinculado: ${empleado.nombre} (${empleado.id})`);
+  }
   if (Object.keys(cambios).length > 0) {
     const { error: errVincular } = await supabaseAdmin().from('empleados').update(cambios).eq('id', empleado.id);
     if (errVincular) {
