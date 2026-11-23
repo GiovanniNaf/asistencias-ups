@@ -24,38 +24,43 @@ type Cuerpo = {
   lat?: unknown;
   lng?: unknown;
   precision?: unknown;
+  dispositivo?: unknown;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const esNumero = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const esDispositivo = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
 
 export async function POST(req: NextRequest) {
-  let dispositivo = req.cookies.get(COOKIE_DISPOSITIVO)?.value;
-  const dispositivoNuevo = !dispositivo || !/^[0-9a-f]{64}$/.test(dispositivo);
-  if (dispositivoNuevo) dispositivo = randomBytes(32).toString('hex');
+  let cuerpo: Cuerpo | null = null;
+  try {
+    cuerpo = await req.json();
+  } catch {
+    // Se responde abajo, ya con la cookie del dispositivo
+  }
 
-  // Todas las respuestas llevan la cookie del dispositivo
-  const responder = (cuerpo: object, status = 200) => {
-    const res = NextResponse.json(cuerpo, { status });
-    if (dispositivoNuevo) {
-      res.cookies.set(COOKIE_DISPOSITIVO, dispositivo!, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 400,
-      });
-    }
+  // Identificador del teléfono: la cookie, o la copia que guarda la página en localStorage
+  // (Safari en iPhone a veces no envía la cookie cuando la página se abre desde la cámara).
+  const dispositivo =
+    [req.cookies.get(COOKIE_DISPOSITIVO)?.value, cuerpo?.dispositivo].find(esDispositivo) ??
+    randomBytes(32).toString('hex');
+
+  // Todas las respuestas renuevan la cookie (lax: Safari la envía aunque se abra desde el QR)
+  // y devuelven el identificador para que la página guarde su copia.
+  const responder = (datos: object, status = 200) => {
+    const res = NextResponse.json({ ...datos, dispositivo }, { status });
+    res.cookies.set(COOKIE_DISPOSITIVO, dispositivo, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 400,
+    });
     return res;
   };
   const error = (mensaje: string, status: number) => responder({ error: mensaje }, status);
 
-  let cuerpo: Cuerpo;
-  try {
-    cuerpo = await req.json();
-  } catch {
-    return error('Solicitud inválida.', 400);
-  }
+  if (!cuerpo) return error('Solicitud inválida.', 400);
   const { k, empleadoId, pin, lat, lng, precision } = cuerpo;
 
   // 1. Token del QR
@@ -116,7 +121,10 @@ export async function POST(req: NextRequest) {
 
   // 5. Dispositivo vinculado
   if (empleado.device_token && empleado.device_token !== dispositivo) {
-    return error('Tu cuenta está vinculada a otro teléfono. Pide al administrador que libere tu dispositivo.', 403);
+    return error(
+      'Tu cuenta está vinculada a otro teléfono o navegador. Abre el QR siempre con el mismo navegador (en iPhone, Safari). Si no se resuelve, pide al administrador que libere tu dispositivo.',
+      403,
+    );
   }
   const cambios: Record<string, unknown> = {};
   if (empleado.intentos_fallidos > 0 || empleado.bloqueado_hasta) {
@@ -178,7 +186,7 @@ export async function POST(req: NextRequest) {
     fecha,
     hora_entrada: hora,
     hora_salida: null,
-    device_id: dispositivo!.slice(0, 12),
+    device_id: dispositivo.slice(0, 12),
     lat,
     lng,
     distancia_m: distancia,

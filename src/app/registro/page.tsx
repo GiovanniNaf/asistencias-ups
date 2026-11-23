@@ -12,6 +12,25 @@ type Resultado = { tipo: 'entrada' | 'salida'; nombre: string; hora: string; hor
 
 const ZONA = 'America/Mexico_City';
 const CLAVE_EMPLEADO = 'tp_empleado';
+const CLAVE_DISPOSITIVO = 'tp_dispositivo';
+// Navegadores dentro de otras apps (Google, Facebook, Instagram, TikTok): guardan sus datos aparte
+// de Safari/Chrome, así que el teléfono parecería otro dispositivo al registrar la salida.
+const NAVEGADOR_INTERNO = /\b(GSA|FBAN|FBAV|Instagram|musical_ly|BytedanceWebview)\b/;
+
+function leerLocal(clave: string) {
+  try {
+    return localStorage.getItem(clave);
+  } catch {
+    return null;
+  }
+}
+function guardarLocal(clave: string, valor: string) {
+  try {
+    localStorage.setItem(clave, valor);
+  } catch {
+    // Navegación privada sin almacenamiento: solo queda la cookie
+  }
+}
 
 export default function PaginaRegistro() {
   return (
@@ -35,6 +54,9 @@ function Registro() {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState<Resultado | null>(null);
+  const [navegadorInterno, setNavegadorInterno] = useState(false);
+
+  useEffect(() => setNavegadorInterno(NAVEGADOR_INTERNO.test(navigator.userAgent)), []);
 
   // Reloj en vivo
   useEffect(() => {
@@ -50,7 +72,7 @@ function Registro() {
         const datos = await r.json();
         if (!r.ok) throw new Error(datos.error);
         setEmpleados(datos.empleados);
-        const guardado = localStorage.getItem(CLAVE_EMPLEADO);
+        const guardado = leerLocal(CLAVE_EMPLEADO);
         const previo = datos.empleados.find((e: Empleado) => e.id === guardado);
         if (previo) setEmpleado(previo);
       })
@@ -97,11 +119,13 @@ function Registro() {
           lat: ubicacion.lat,
           lng: ubicacion.lng,
           precision: ubicacion.precision,
+          dispositivo: leerLocal(CLAVE_DISPOSITIVO),
         }),
       });
       const datos = await r.json();
+      if (typeof datos.dispositivo === 'string') guardarLocal(CLAVE_DISPOSITIVO, datos.dispositivo);
       if (!r.ok) throw new Error(datos.error);
-      localStorage.setItem(CLAVE_EMPLEADO, empleado.id);
+      guardarLocal(CLAVE_EMPLEADO, empleado.id);
       setResultado(datos);
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'No se pudo registrar. Intenta de nuevo.');
@@ -133,6 +157,13 @@ function Registro() {
       </div>
 
       <div className="space-y-5 p-5 sm:p-6">
+        {navegadorInterno && (
+          <p role="alert" className="rounded-2xl border-2 border-chile/40 bg-chile/10 px-4 py-3 font-semibold text-chile">
+            ⚠️ Abriste esta página dentro de otra app. Para que tu entrada y salida funcionen, ábrela en Safari (o en tu
+            navegador de siempre) escaneando el QR con la cámara del teléfono.
+          </p>
+        )}
+
         <EstadoUbicacion ubicacion={ubicacion} />
 
         {/* Paso 1: nombre */}
